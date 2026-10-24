@@ -261,6 +261,8 @@ function migrate(db: Db): void {
   ensureColumn(db, "settings", "variety_options", "variety_options TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, "settings", "process_options", "process_options TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, "settings", "filter_options", "filter_options TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, "settings", "print_rotation", "print_rotation INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "settings", "print_density", "print_density INTEGER NOT NULL DEFAULT 3");
   ensureColumn(
     db,
     "coffees",

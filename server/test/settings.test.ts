@@ -38,6 +38,18 @@ describe("settings", () => {
     expect(res.body.warnNotFrozenAfterDays).toBe(3);
   });
 
+  it("stores direct-print rotation and density, rejecting values the printer can't use", async () => {
+    const { app } = testApp();
+    const defaults = (await request(app).get("/api/settings")).body;
+    expect(defaults.printRotation).toBe(0);
+    expect(defaults.printDensity).toBe(3);
+    const res = await request(app).patch("/api/settings").send({ printRotation: 90, printDensity: 4 });
+    expect(res.body.printRotation).toBe(90);
+    expect(res.body.printDensity).toBe(4);
+    expect((await request(app).patch("/api/settings").send({ printRotation: 45 })).status).toBe(400);
+    expect((await request(app).patch("/api/settings").send({ printDensity: 6 })).status).toBe(400);
+  });
+
   it("rejects unknown fields", async () => {
     const { app } = testApp();
     const res = await request(app).patch("/api/settings").send({ bogus: 1 });

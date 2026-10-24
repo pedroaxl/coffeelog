@@ -13,6 +13,8 @@ const baseSettings: Settings = {
   labelDpi: 300,
   weightUnit: "g",
   printerDevice: "Niimbot B1",
+  printRotation: 0,
+  printDensity: 3,
   methodOptions: [],
   grinderOptions: [],
   varietyOptions: [],
@@ -71,6 +73,18 @@ describe("label rendering", () => {
     const res = await request(app).get(`/api/labels/unit/${tube.id}.png`);
     expect(res.status).toBe(200);
     expect(res.body.slice(0, 4).toString("hex")).toBe("89504e47");
+  });
+
+  it("renders at a requested dpi for direct printing and rejects a bogus one", async () => {
+    const { app } = testApp();
+    const { tube } = await seedTube(app);
+    const res = await request(app).get(`/api/labels/unit/${tube.id}.png?dpi=203&mono=1`);
+    expect(res.status).toBe(200);
+    // PNG IHDR: width and height are big-endian u32 at bytes 16 and 20.
+    // Default label is 50 × 30 mm → 400 × 240 px at 203 dpi.
+    expect(res.body.readUInt32BE(16)).toBe(400);
+    expect(res.body.readUInt32BE(20)).toBe(240);
+    expect((await request(app).get(`/api/labels/unit/${tube.id}.png?dpi=abc`)).status).toBe(400);
   });
 
   it("exports a single unit as a PNG and multiple as a ZIP", async () => {

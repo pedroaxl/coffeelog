@@ -31,8 +31,9 @@ usable from phone, tablet and desktop over your local network.
   bag into per-weight tubes in one transaction; **consume** subtracts grams from
   a bag or removes a whole tube, with **undo** and an optional tasting note.
 - **QR labels** — generate a PNG per unit (QR + weight + coffee name + roaster +
-  freeze date) at a configurable size; export one as PNG or several as a ZIP,
-  then import into the Niimbot app. The QR encodes a URL so a phone camera opens
+  freeze date) at a configurable size and **print straight to the Niimbot** from
+  the browser over Bluetooth or USB (see [Direct printing](#direct-printing)), or
+  export one as PNG or several as a ZIP for the Niimbot app. The QR encodes a URL so a phone camera opens
   the unit directly; an in-app **scanner** does the same.
 - **Home alerts** — "Portion & freeze" and "Frozen for too long" cards driven by
   editable thresholds in **Settings**.
@@ -89,6 +90,26 @@ npm run build    # build web then server
 
 Designed to run on a home server (e.g. a Proxmox LXC container running Docker).
 Single user, no authentication in v1 — keep it on your trusted local network.
+
+## Direct printing
+
+The Labels screen prints to a Niimbot printer without the vendor app, using
+[niimbluelib](https://github.com/MultiMote/niimbluelib) (a reverse-engineered,
+unofficial implementation of the protocol) over Web Bluetooth or Web Serial.
+Tested target: Niimbot B1.
+
+- **Browser:** Chrome or Edge. Bluetooth works out of the box on Android; on
+  desktop Linux it may need `chrome://flags/#enable-experimental-web-platform-features`.
+  USB (Web Serial) works on desktop; on Linux your user needs access to
+  `/dev/ttyACM*` (the `uucp` or `dialout` group).
+- **HTTPS:** both APIs only exist on a secure origin (or `localhost`), so put
+  CoffeeLog behind a TLS reverse proxy, with its certificate trusted by the phone.
+- **Settings → Label printer:** *Print rotation* turns the label to match how the
+  roll feeds; *Print density* is the printer's heat (1–5). The label is rendered
+  at the printer's native dpi in pure black — *Export resolution* only affects PNG
+  export.
+- The connection lasts until the page reloads; after a reload, pick the printer
+  again.
 
 ## Data & backup
 

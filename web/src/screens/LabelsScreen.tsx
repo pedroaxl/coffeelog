@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft, Check, Download } from "lucide-react";
-import { useCoffee, useCoffees } from "../api/hooks";
+import { ChevronLeft, Check, Download, Printer, Bluetooth, Usb } from "lucide-react";
+import { useCoffee, useCoffees, useSettings } from "../api/hooks";
 import { CoffeePhoto } from "../components/CoffeePhoto";
 import { StatePill } from "../components/StatePill";
 import { gramsLabel } from "../lib/format";
+import { useToast } from "../components/Toast";
+import { supportsTransport, usePrinter, type Transport } from "../lib/printer";
 
-/** Print labels (badge 6b) — select units → live preview → export PNG/ZIP. */
+/** Print labels (badge 6b) — select units → live preview → print direct, or export PNG/ZIP. */
 export function LabelsScreen() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -51,6 +53,10 @@ function LabelCoffeePicker() {
 
 function LabelPicker({ coffeeId, onBack }: { coffeeId: number; onBack: () => void }) {
   const { data: coffee, isLoading } = useCoffee(coffeeId);
+  const { data: settings } = useSettings();
+  const printer = usePrinter();
+  const toast = useToast();
+  const canPrint = supportsTransport("bluetooth") || supportsTransport("serial");
   const activeUnits = useMemo(() => (coffee?.units ?? []).filter((u) => u.active), [coffee]);
 
   // Preselect frozen/defrosted tubes (the usual print target).
@@ -79,6 +85,36 @@ function LabelPicker({ coffeeId, onBack }: { coffeeId: number; onBack: () => voi
     a.click();
     a.remove();
   }
+
+  async function connect(transport: Transport) {
+    try {
+      await printer.connect(transport);
+    } catch (e) {
+      // Closing the device picker is a choice, not an error worth a toast.
+      if (e instanceof DOMException && e.name === "NotFoundError") return;
+      toast({ variant: "error", message: `Couldn't connect: ${e instanceof Error ? e.message : e}` });
+    }
+  }
+
+  async function printLabels() {
+    if (selectedIds.length === 0 || !settings) return;
+    // Not connected yet: connect first, still inside this tap's user gesture.
+    if (!usePrinter.getState().client) {
+      await connect(supportsTransport("bluetooth") ? "bluetooth" : "serial");
+      if (!usePrinter.getState().client) return;
+    }
+    try {
+      await usePrinter.getState().print(selectedIds, {
+        rotation: settings.printRotation,
+        density: settings.printDensity,
+      });
+      toast({ variant: "success", message: `Printed ${selectedIds.length} label${selectedIds.length === 1 ? "" : "s"}` });
+    } catch (e) {
+      toast({ variant: "error", message: `Print failed: ${e instanceof Error ? e.message : e}` });
+    }
+  }
+
+  const busy = printer.status === "connecting" || printer.status === "printing";
 
   return (
     <div className="flex min-h-full flex-col bg-cream">
@@ -142,6 +178,8 @@ function LabelPicker({ coffeeId, onBack }: { coffeeId: number; onBack: () => voi
         </div>
       </div>
 
+      {canPrint && <PrinterBar onConnect={connect} />}
+
       <div className="flex flex-none items-center gap-3 border-t border-border-3 bg-cream px-[22px] py-3 pb-6">
         <div className="flex-none">
           <div className="text-[12px] text-muted">Selected</div>
@@ -149,14 +187,79 @@ function LabelPicker({ coffeeId, onBack }: { coffeeId: number; onBack: () => voi
             {selectedIds.length} label{selectedIds.length === 1 ? "" : "s"}
           </div>
         </div>
-        <button
-          onClick={exportLabels}
-          disabled={selectedIds.length === 0}
-          className="flex flex-1 items-center justify-center gap-2 rounded-btn bg-terracotta py-[14px] text-[14px] font-semibold text-white disabled:opacity-40"
-        >
-          <Download size={18} /> Export {selectedIds.length > 1 ? "ZIP" : "PNG"}
-        </button>
+        {canPrint ? (
+          <>
+            <button
+              onClick={exportLabels}
+              disabled={selectedIds.length === 0}
+              aria-label={`Export ${selectedIds.length > 1 ? "ZIP" : "PNG"}`}
+              className="flex flex-none items-center justify-center gap-[6px] rounded-btn border border-border-2 bg-card px-[14px] py-[13px] text-[13px] font-semibold text-brand disabled:opacity-40"
+            >
+              <Download size={17} /> {selectedIds.length > 1 ? "ZIP" : "PNG"}
+            </button>
+            <button
+              onClick={printLabels}
+              disabled={selectedIds.length === 0 || busy || !settings}
+              className="flex flex-1 items-center justify-center gap-2 rounded-btn bg-terracotta py-[14px] text-[14px] font-semibold text-white disabled:opacity-40"
+            >
+              <Printer size={18} />
+              {printer.status === "printing"
+                ? `Printing${printer.progress ? ` ${Math.min(printer.progress.page + 1, printer.progress.total)}/${printer.progress.total}` : ""}…`
+                : printer.status === "connecting"
+                  ? "Connecting…"
+                  : "Print"}
+            </button>
+          </>
+        ) : (
+          <button
+            onClick={exportLabels}
+            disabled={selectedIds.length === 0}
+            className="flex flex-1 items-center justify-center gap-2 rounded-btn bg-terracotta py-[14px] text-[14px] font-semibold text-white disabled:opacity-40"
+          >
+            <Download size={18} /> Export {selectedIds.length > 1 ? "ZIP" : "PNG"}
+          </button>
+        )}
       </div>
+    </div>
+  );
+}
+
+/** Connection state of the direct-print printer, with connect/disconnect. */
+function PrinterBar({ onConnect }: { onConnect: (t: Transport) => void }) {
+  const { status, model, disconnect } = usePrinter();
+  const connected = status === "connected" || status === "printing";
+  return (
+    <div className="flex flex-none items-center gap-2 border-t border-border-3 bg-cream px-[22px] py-[10px]">
+      <span className={`h-[7px] w-[7px] flex-none rounded-full ${connected ? "bg-success" : "bg-[#D9CBB8]"}`} />
+      <span className="flex-1 text-[12.5px] text-muted">
+        {connected ? `${model ?? "Printer"} connected` : status === "connecting" ? "Connecting…" : "Printer not connected"}
+      </span>
+      {connected ? (
+        <button onClick={() => void disconnect()} disabled={status === "printing"} className="text-[12.5px] font-semibold text-brand disabled:opacity-40">
+          Disconnect
+        </button>
+      ) : (
+        <>
+          {supportsTransport("bluetooth") && (
+            <button
+              onClick={() => onConnect("bluetooth")}
+              disabled={status === "connecting"}
+              className="flex items-center gap-1 rounded-[9px] border border-border-2 bg-card px-[9px] py-[5px] text-[12px] font-semibold text-brand disabled:opacity-40"
+            >
+              <Bluetooth size={14} /> Bluetooth
+            </button>
+          )}
+          {supportsTransport("serial") && (
+            <button
+              onClick={() => onConnect("serial")}
+              disabled={status === "connecting"}
+              className="flex items-center gap-1 rounded-[9px] border border-border-2 bg-card px-[9px] py-[5px] text-[12px] font-semibold text-brand disabled:opacity-40"
+            >
+              <Usb size={14} /> USB
+            </button>
+          )}
+        </>
+      )}
     </div>
   );
 }

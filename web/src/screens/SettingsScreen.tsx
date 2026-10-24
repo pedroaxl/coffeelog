@@ -72,6 +72,41 @@ function InlineInput({
   );
 }
 
+/** A row of mutually exclusive small buttons, e.g. rotation steps. */
+function Segmented<T extends number>({
+  value,
+  options,
+  onChange,
+  format = String,
+  label,
+}: {
+  value: T;
+  options: readonly T[];
+  onChange: (v: T) => void;
+  format?: (v: T) => string;
+  label: string;
+}) {
+  return (
+    <span role="group" aria-label={label} className="flex overflow-hidden rounded-[9px] border border-border-2">
+      {options.map((o) => (
+        <button
+          key={o}
+          onClick={() => o !== value && onChange(o)}
+          aria-pressed={o === value}
+          className={`px-[9px] py-[5px] text-[12.5px] font-semibold ${
+            o === value ? "bg-terracotta text-white" : "bg-cream text-brand"
+          }`}
+        >
+          {format(o)}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+const ROTATIONS = [0, 90, 180, 270] as const;
+const DENSITIES = [1, 2, 3, 4, 5] as const;
+
 /** Settings (badge 11d) — editable thresholds, label config, option lists, backup. */
 export function SettingsScreen() {
   const { data, isLoading, isError } = useSettings();
@@ -116,7 +151,7 @@ export function SettingsScreen() {
             </Row>
             <Row label="Integration">
               <span className="rounded-[20px] bg-state-defrosted-bg px-[9px] py-[3px] text-[11.5px] font-semibold text-state-defrosted">
-                Phase 1 · PNG export
+                Direct print · Bluetooth/USB
               </span>
             </Row>
             <Row label="Label size">
@@ -126,8 +161,20 @@ export function SettingsScreen() {
                 <InlineInput value={data.labelHeightMm} type="number" width="w-14" onCommit={(v) => patch({ labelHeightMm: num(v, data.labelHeightMm) })} suffix="mm" />
               </span>
             </Row>
-            <Row label="Print resolution" last>
+            <Row label="Export resolution">
               <InlineInput value={data.labelDpi} type="number" width="w-20" onCommit={(v) => patch({ labelDpi: num(v, data.labelDpi) })} suffix="dpi" />
+            </Row>
+            <Row label="Print rotation">
+              <Segmented
+                label="Print rotation"
+                value={data.printRotation as (typeof ROTATIONS)[number]}
+                options={ROTATIONS}
+                format={(v) => `${v}°`}
+                onChange={(v) => patch({ printRotation: v })}
+              />
+            </Row>
+            <Row label="Print density" last>
+              <Segmented label="Print density" value={data.printDensity as (typeof DENSITIES)[number]} options={DENSITIES} onChange={(v) => patch({ printDensity: v })} />
             </Row>
           </Section>
 

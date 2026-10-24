@@ -174,6 +174,8 @@ CREATE TABLE IF NOT EXISTS settings (
   label_dpi                 INTEGER NOT NULL DEFAULT 300,
   weight_unit               TEXT NOT NULL DEFAULT 'g',
   printer_device            TEXT NOT NULL DEFAULT 'Niimbot B1',
+  print_rotation            INTEGER NOT NULL DEFAULT 0,   -- degrees clockwise: 0/90/180/270
+  print_density             INTEGER NOT NULL DEFAULT 3,   -- printer heat, 1-5
   method_options            TEXT NOT NULL DEFAULT '[]',   -- JSON array
   grinder_options           TEXT NOT NULL DEFAULT '[]',   -- JSON array
   variety_options           TEXT NOT NULL DEFAULT '[]',   -- JSON array

@@ -17,6 +17,8 @@ const patchSchema = z
     labelDpi: z.number().int().min(72).max(1200),
     weightUnit: z.enum(["g"]),
     printerDevice: z.string().max(100),
+    printRotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+    printDensity: z.number().int().min(1).max(5),
     methodOptions: stringList,
     grinderOptions: stringList,
     varietyOptions: stringList,

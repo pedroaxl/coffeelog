@@ -49,6 +49,16 @@ const STATE_COLOR: Record<StorageUnit["status"], string> = {
   consumed: "#a99c8d",
 };
 
+export interface RenderOptions {
+  /** Override the configured dpi, e.g. with the connected printer's native one. */
+  dpi?: number;
+  /**
+   * Draw everything in pure black. Thermal printers print 1-bit, so colored and
+   * gray text would come out either solid or not at all.
+   */
+  mono?: boolean;
+}
+
 /**
  * Compose a label PNG (QR + weight + coffee name + roaster + freeze date) at the
  * size configured in Settings. Self-contained: uses bundled fonts, no system deps.
@@ -57,12 +67,15 @@ export async function renderLabelPng(
   unit: StorageUnit,
   coffee: Coffee,
   settings: Settings,
-  qrUrl: string
+  qrUrl: string,
+  opts: RenderOptions = {}
 ): Promise<Buffer> {
   ensureFonts();
 
-  const W = mmToPx(settings.labelWidthMm, settings.labelDpi);
-  const H = mmToPx(settings.labelHeightMm, settings.labelDpi);
+  const dpi = opts.dpi ?? settings.labelDpi;
+  const W = mmToPx(settings.labelWidthMm, dpi);
+  const H = mmToPx(settings.labelHeightMm, dpi);
+  const ink = (color: string) => (opts.mono ? "#000000" : color);
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
 
@@ -87,7 +100,7 @@ export async function renderLabelPng(
   // QR id centered under the QR (shrinks to fit the QR's width).
   const codePxFit = fitFont(ctx, unit.qrId, qrSize, codePx, Math.round(codePx * 0.7), "600");
   ctx.font = `600 ${codePxFit}px "IBM Plex Sans"`;
-  ctx.fillStyle = "#1a130d";
+  ctx.fillStyle = ink("#1a130d");
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
   ctx.fillText(unit.qrId, pad + qrSize / 2, qrY + qrSize + codeGap);
@@ -101,7 +114,7 @@ export async function renderLabelPng(
   // 1) Coffee NAME — primary, up to two auto-shrinking lines.
   const name = layoutName(ctx, coffee.name, tw, H);
   const nameLineH = Math.round(name.fontPx * 1.06);
-  ctx.fillStyle = "#1a130d";
+  ctx.fillStyle = ink("#1a130d");
   ctx.font = `600 ${name.fontPx}px "IBM Plex Sans"`;
   let y = pad;
   for (const line of name.lines) {
@@ -113,7 +126,7 @@ export async function renderLabelPng(
   if (coffee.roaster) {
     y += Math.round(H * 0.04);
     const px = fitFont(ctx, coffee.roaster, tw, Math.round(H * 0.105), Math.round(H * 0.075), "500");
-    ctx.fillStyle = "#6b5b49";
+    ctx.fillStyle = ink("#6b5b49");
     ctx.font = `500 ${px}px "IBM Plex Sans"`;
     ctx.fillText(fit(ctx, coffee.roaster, tw), tx, y);
     y += px;
@@ -125,14 +138,14 @@ export async function renderLabelPng(
   const stateLine = `${STATE_TEXT[unit.status]}${dateIso ? ` ${fullDate(dateIso)}` : ""}`;
   y += Math.round(H * 0.06);
   const stmtPx = fitFont(ctx, stateLine, tw, Math.round(H * 0.115), Math.round(H * 0.06), "600");
-  ctx.fillStyle = STATE_COLOR[unit.status];
+  ctx.fillStyle = ink(STATE_COLOR[unit.status]);
   ctx.font = `600 ${stmtPx}px "IBM Plex Sans"`;
   ctx.fillText(fit(ctx, stateLine, tw), tx, y);
   y += stmtPx;
 
   // 4) Weight — de-emphasized
   y += Math.round(H * 0.045);
-  ctx.fillStyle = "#8a7867";
+  ctx.fillStyle = ink("#8a7867");
   ctx.font = `500 ${Math.round(H * 0.09)}px "IBM Plex Sans"`;
   const weightText = `${Number.isInteger(unit.weightG) ? unit.weightG : unit.weightG.toFixed(1)} g`;
   ctx.fillText(weightText, tx, y);

@@ -33,7 +33,10 @@ export function labelsRouter(db: Db): Router {
       const settings = getSettings(db);
       const { coffee, unit } = resolveUnit(db, Number(req.params.unitId));
       const qrUrl = buildQrUrl(settings, requestOrigin(req), unit.qrId);
-      const png = await renderLabelPng(unit, coffee, settings, qrUrl);
+      // The direct-print path asks for the printer's native dpi, in black only.
+      const dpi = req.query.dpi === undefined ? undefined : Number(req.query.dpi);
+      if (dpi !== undefined && !(Number.isInteger(dpi) && dpi >= 72 && dpi <= 1200)) throw badRequest("Invalid dpi");
+      const png = await renderLabelPng(unit, coffee, settings, qrUrl, { dpi, mono: req.query.mono === "1" });
       res.type("image/png");
       res.set("Content-Disposition", `inline; filename="${labelFilename(coffee, unit)}"`);
       res.send(png);

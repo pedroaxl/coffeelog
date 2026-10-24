@@ -9,6 +9,8 @@ export interface Settings {
   labelDpi: number;
   weightUnit: string;
   printerDevice: string;
+  printRotation: number;
+  printDensity: number;
   methodOptions: string[];
   grinderOptions: string[];
   varietyOptions: string[];
@@ -25,6 +27,8 @@ interface SettingsRow {
   label_dpi: number;
   weight_unit: string;
   printer_device: string;
+  print_rotation: number;
+  print_density: number;
   method_options: string;
   grinder_options: string;
   variety_options: string;
@@ -42,6 +46,8 @@ function mapRow(row: SettingsRow): Settings {
     labelDpi: row.label_dpi,
     weightUnit: row.weight_unit,
     printerDevice: row.printer_device,
+    printRotation: row.print_rotation,
+    printDensity: row.print_density,
     methodOptions: safeParseArray(row.method_options),
     grinderOptions: safeParseArray(row.grinder_options),
     varietyOptions: safeParseArray(row.variety_options),
@@ -73,6 +79,8 @@ export interface SettingsPatch {
   labelDpi?: number;
   weightUnit?: string;
   printerDevice?: string;
+  printRotation?: number;
+  printDensity?: number;
   methodOptions?: string[];
   grinderOptions?: string[];
   varietyOptions?: string[];
@@ -89,6 +97,8 @@ const COLUMN_MAP: Record<keyof SettingsPatch, string> = {
   labelDpi: "label_dpi",
   weightUnit: "weight_unit",
   printerDevice: "printer_device",
+  printRotation: "print_rotation",
+  printDensity: "print_density",
   methodOptions: "method_options",
   grinderOptions: "grinder_options",
   varietyOptions: "variety_options",

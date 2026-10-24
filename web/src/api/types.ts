@@ -7,6 +7,10 @@ export interface Settings {
   labelDpi: number;
   weightUnit: string;
   printerDevice: string;
+  /** Degrees clockwise applied before direct printing: 0/90/180/270. */
+  printRotation: number;
+  /** Printer heat for direct printing, 1-5. */
+  printDensity: number;
   methodOptions: string[];
   grinderOptions: string[];
   varietyOptions: string[];
