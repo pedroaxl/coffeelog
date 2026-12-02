@@ -201,7 +201,8 @@ main() {
     local expect
     expect="$(built_commit)"; expect="${expect:-$FROM}"
     TO=$expect
-    if wait_healthy "$expect"; then STATUS=ok; exit 0; fi
+    # Contract §5: a check changes nothing, so success is `noop`.
+    if wait_healthy "$expect"; then STATUS=noop; exit 0; fi
     report_failure
     STATUS=failed
     exit 1

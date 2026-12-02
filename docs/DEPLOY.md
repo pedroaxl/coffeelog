@@ -104,7 +104,7 @@ straight to `data/uploads`.
 /opt/coffeelog/deploy/update.sh              # to the tip of origin/main
 /opt/coffeelog/deploy/update.sh <sha>        # to a published commit (7–40 hex)
 /opt/coffeelog/deploy/update.sh --force      # rebuild + restart even if nothing changed
-/opt/coffeelog/deploy/update.sh --check      # health check only
+/opt/coffeelog/deploy/update.sh --check      # health check only (status=noop on success)
 ```
 
 Run as root. It refuses (exit **3**, nothing touched) unless the checkout is on
@@ -192,18 +192,27 @@ install -m 0600 -o root -g root /dev/null /etc/coffeelog.env
 printf 'PORT=8080\nDATA_DIR=/opt/coffeelog/data\n' > /etc/coffeelog.env
 ```
 
-**4. Get the new script and unit, install the unit**
+**4. Get the new script and unit, and confirm the expected commit arrived.**
+`EXPECTED` is the short SHA of the published commit that adopts this contract
+(take it from `git log origin/main` on your machine, after the push). Without
+this check, a commit that was never pushed leaves the CT rebuilding the old
+version with the old script, silently.
 ```bash
+EXPECTED=<sha7 of the published commit>
 git fetch origin main && git merge --ff-only origin/main
+[ "$(git rev-parse --short=7 HEAD)" = "$EXPECTED" ] || echo "STOP: HEAD is not $EXPECTED"
 cp deploy/coffeelog.service /etc/systemd/system/coffeelog.service
 systemctl daemon-reload
 ```
+If `git fetch` fails, investigate with **one** attempt, not a loop: a burst of
+SSH connections to GitHub (4–5 in ~90 s) gets the source blocked by the UniFi IPS.
 
 **5. First deploy with the new script.** `HEAD` is already the tip, but there is
 no `build-info.json` yet, so it does a full `npm ci` + rebuild + build, writes
-it, starts the service under the new unit and checks health.
+it, starts the service under the new unit and checks health. (It fetches once
+more itself; that is the second and last GitHub connection of this runbook.)
 ```bash
-./deploy/update.sh
+[ "$(git rev-parse --short=7 HEAD)" = "$EXPECTED" ] && ./deploy/update.sh
 ```
 Expect the last line `DEPLOY_RESULT status=ok …`.
 
