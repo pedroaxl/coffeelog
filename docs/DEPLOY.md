@@ -50,44 +50,188 @@ DATA_DIR=$PWD/data PORT=8080 npm run start   # http://localhost:8080
 
 ## Proxmox — Option A: LXC + native Node (recommended, lightest)
 
-No Docker layer; the app is just Node + a SQLite file.
+No Docker layer; the app is just Node + a SQLite file. This setup follows the
+home-lab deploy contract (`padrao-deploy-apps.md` v1): **one checkout, one
+script, one health check.**
+
+| What | Where | Owner / mode |
+|---|---|---|
+| Checkout | `/opt/coffeelog` | `root:root` — the app cannot rewrite its own code |
+| Data (SQLite, `uploads/`, `backups/`) | `/opt/coffeelog/data` | `coffeelog:coffeelog`, 0750 |
+| Environment (`PORT`, `DATA_DIR`) | `/etc/coffeelog.env` | `root:root`, 0600 |
+| Unit | `/etc/systemd/system/coffeelog.service`, copied from [`deploy/coffeelog.service`](../deploy/coffeelog.service) | — |
+| GitHub deploy key (read-only) | `/root/.ssh/` | root |
+
+`git`, `npm` and the build run as **root**. The service runs as the
+unprivileged **`coffeelog`** user, sandboxed by systemd (`ProtectSystem=strict`,
+`ProtectHome`, `PrivateTmp`, `NoNewPrivileges`) with write access to `data/`
+only. The app writes nothing else: photos go to `data/uploads`, label PNG/ZIPs
+are rendered in memory, multer keeps uploads in memory and sharp writes
+straight to `data/uploads`.
+
+### Fresh install
 
 1. **Create an LXC** in Proxmox: Debian 12 or Ubuntu, ~1 vCPU / 512 MB–1 GB RAM
    / 4 GB disk. Give it a static IP (or a DHCP reservation).
-2. **Install Node 20+ and git** inside the container:
+2. **Install Node 22, git, sqlite3 and a build toolchain** (for the native
+   modules) inside the container. Node 22 is what CI uses; `better-sqlite3` 11
+   does not build on Node 26.
    ```bash
-   apt update && apt install -y git curl
+   apt update && apt install -y git curl sqlite3 python3 make g++
    curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
    apt install -y nodejs
    ```
-3. **Clone and build:**
+3. **Service user, checkout, data dir and env file:**
    ```bash
-   git clone <your-repo-url> /opt/coffeelog
-   cd /opt/coffeelog
-   npm install
-   npm run build
+   useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin coffeelog
+   git clone <your-repo-url> /opt/coffeelog          # as root, with the deploy key
+   install -d -o coffeelog -g coffeelog -m 0750 /opt/coffeelog/data
+   install -m 0600 -o root -g root /dev/null /etc/coffeelog.env
+   printf 'PORT=8080\nDATA_DIR=/opt/coffeelog/data\n' > /etc/coffeelog.env
    ```
-4. **Install the service** (unit file in [`deploy/coffeelog.service`](../deploy/coffeelog.service)):
+4. **Install the unit, then deploy:**
    ```bash
-   cp deploy/coffeelog.service /etc/systemd/system/coffeelog.service
-   # edit WorkingDirectory / DATA_DIR if you cloned somewhere other than /opt/coffeelog
+   cp /opt/coffeelog/deploy/coffeelog.service /etc/systemd/system/coffeelog.service
    systemctl daemon-reload
-   systemctl enable --now coffeelog
-   systemctl status coffeelog     # verify
-   journalctl -u coffeelog -f     # live logs
+   systemctl enable coffeelog
+   /opt/coffeelog/deploy/update.sh        # builds, writes build-info.json, starts, checks health
    ```
 5. Open **http://\<container-ip\>:8080**.
 
-**Update later:**
+### Updating: `deploy/update.sh`
 
 ```bash
-cd /opt/coffeelog && ./deploy/update.sh
+/opt/coffeelog/deploy/update.sh              # to the tip of origin/main
+/opt/coffeelog/deploy/update.sh <sha>        # to a published commit (7–40 hex)
+/opt/coffeelog/deploy/update.sh --force      # rebuild + restart even if nothing changed
+/opt/coffeelog/deploy/update.sh --check      # health check only
 ```
 
-It snapshots the database, pulls, builds, restarts, then waits up to 60s for
-`GET /ops/health` to return 200 (server up and the database answering). If it
-doesn't, it prints the last service logs and the backup path and exits 1.
-`HEALTH_URL` and `HEALTH_TIMEOUT` override the defaults.
+Run as root. It refuses (exit **3**, nothing touched) unless the checkout is on
+`main` with no modified tracked files, `git fetch` works, `sqlite3` is installed
+and the target is on `origin/main` and ahead of `HEAD` — it only moves forward.
+Then it:
+
+1. snapshots the DB with `sqlite3 .backup` to
+   `data/backups/coffeelog-<YYYYMMDD-HHMMSS>-<sha7>.db` (keeps the newest 5);
+2. `git merge --ff-only`, `npm ci --ignore-scripts`, `npm rebuild better-sqlite3 sharp`
+   (the only non-dev packages with install scripts), `npm run build`;
+3. writes `build-info.json` (`{"commit","builtAt"}`, gitignored) and restarts;
+4. waits up to 90 s for `GET /ops/health` to answer 200 **with the new commit**.
+
+Exit codes: 0 ok / nothing to do, 1 failed after changing something (or health
+failed), 2 usage / not root, 3 refused. The last line is always machine-readable:
+
+```
+DEPLOY_RESULT status=<ok|noop|failed|refused> from=<sha40> to=<sha40> backup=<path|->
+```
+
+It never rolls back. On failure it prints the journal, the previous commit, the
+backup path and the manual steps; the normal way back is restoring the CT
+snapshot the orchestrator takes before deploying.
+
+### `GET /ops/health`
+
+No auth, `Cache-Control: no-store`. **200** only if every check passes,
+otherwise **503**:
+
+```json
+{
+  "status": "ok", "app": "coffeelog",
+  "commit": "<sha40|null>", "builtAt": "<ISO|null>",
+  "startedAt": "<ISO>", "uptimeSec": 123,
+  "checks": {
+    "db":         { "ok": true, "latencyMs": 0.1 },
+    "migrations": { "ok": true, "applied": 1, "total": 1 },
+    "uploads":    { "ok": true }
+  }
+}
+```
+
+`commit`/`builtAt` come from `build-info.json`, read once at boot (`APP_COMMIT`
+overrides the commit, for Docker/CI). `migrations` counts the one-shot
+migrations recorded in `applied_migrations`; idempotent column adds re-run on
+every boot and stop the server from starting if they fail. `/api/health` still
+exists for compatibility.
+
+### Migrating an existing install (CT 105)
+
+For an install made with the old guide: checkout at `/opt/coffeelog` owned by
+root, service **running as root** with `Environment=` lines, `PORT=8080`,
+`DATA_DIR=/opt/coffeelog/data`, root's deploy key.
+
+**0. Snapshot.** The host takes a snapshot of CT 105 first (home-lab session).
+Everything below runs **inside CT 105 as root**.
+
+**1. Pre-checks and note where you are**
+```bash
+cd /opt/coffeelog
+git rev-parse HEAD | tee /root/coffeelog-pre-migration.sha
+cp /etc/systemd/system/coffeelog.service /root/coffeelog.service.pre-migration
+node -v                                  # expect v22.x
+command -v sqlite3 || apt install -y sqlite3
+git branch --show-current                # expect main
+git status --porcelain --untracked-files=no
+# The old script ran `npm install`, which may have rewritten package-lock.json.
+# If that is the only modified file:  git checkout -- package-lock.json
+```
+
+**2. Service user and data ownership** (stop first, so nothing is written as root
+in between; the rest of the checkout stays root)
+```bash
+systemctl stop coffeelog
+useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin coffeelog
+chown -R coffeelog:coffeelog /opt/coffeelog/data
+chmod 0750 /opt/coffeelog/data
+find /opt/coffeelog -path /opt/coffeelog/data -prune -o ! -user root -print | head   # expect nothing
+```
+
+**3. Environment file**
+```bash
+install -m 0600 -o root -g root /dev/null /etc/coffeelog.env
+printf 'PORT=8080\nDATA_DIR=/opt/coffeelog/data\n' > /etc/coffeelog.env
+```
+
+**4. Get the new script and unit, install the unit**
+```bash
+git fetch origin main && git merge --ff-only origin/main
+cp deploy/coffeelog.service /etc/systemd/system/coffeelog.service
+systemctl daemon-reload
+```
+
+**5. First deploy with the new script.** `HEAD` is already the tip, but there is
+no `build-info.json` yet, so it does a full `npm ci` + rebuild + build, writes
+it, starts the service under the new unit and checks health.
+```bash
+./deploy/update.sh
+```
+Expect the last line `DEPLOY_RESULT status=ok …`.
+
+**6. Verify**
+```bash
+curl -s http://127.0.0.1:8080/ops/health        # "status":"ok", every check "ok":true
+git -C /opt/coffeelog rev-parse HEAD            # must equal "commit" above
+ps -o user= -C node                             # coffeelog
+systemctl show coffeelog -p User -p ProtectSystem   # User=coffeelog, ProtectSystem=strict
+```
+Then add a photo to a coffee in the app (exercises writing to `data/uploads`)
+and print/export a label. Optional cleanup: the old script left
+`data/coffeelog.db.backup-*` files; new backups live in `data/backups/`.
+
+**7. Going back**
+- Preferred: roll CT 105 back to the snapshot from step 0 (on the host).
+- By hand, inside the CT:
+  ```bash
+  systemctl stop coffeelog
+  cp /root/coffeelog.service.pre-migration /etc/systemd/system/coffeelog.service
+  systemctl daemon-reload
+  cd /opt/coffeelog && git reset --hard "$(cat /root/coffeelog-pre-migration.sha)"
+  npm install && npm run build
+  systemctl start coffeelog
+  ```
+  The old unit runs as root, which can still read and write the `coffeelog`-owned
+  `data/`, so ownership does not need reverting. `/etc/coffeelog.env` and the
+  `coffeelog` user are simply unused.
 
 ---
 

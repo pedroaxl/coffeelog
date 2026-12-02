@@ -51,7 +51,28 @@ function ensureColumn(db: Db, table: string, column: string, ddl: string): void 
  * resurrect records the user has since deleted. Recorded in the same transaction
  * as the work, so a crash mid-migration rolls the whole thing back.
  */
-function once(db: Db, name: string, work: () => void): void {
+/**
+ * Every one-shot migration this build knows, in order. /ops/health reports how
+ * many of them the database has recorded, so a new one must be listed here.
+ * (Column adds and backfills in migrate() are not listed: they re-run on every
+ * boot, and a failure there stops the server from starting at all.)
+ */
+export const ONE_SHOT_MIGRATIONS = ["v2-import-consumption-notes"] as const;
+type MigrationName = (typeof ONE_SHOT_MIGRATIONS)[number];
+
+/** How many of this build's one-shot migrations the database has applied. */
+export function migrationStatus(db: Db): { applied: number; total: number } {
+  const total = ONE_SHOT_MIGRATIONS.length;
+  if (!tableExists(db, "applied_migrations")) return { applied: 0, total };
+  const recorded = new Set(
+    (db.prepare("SELECT name FROM applied_migrations").all() as { name: string }[]).map(
+      (r) => r.name
+    )
+  );
+  return { applied: ONE_SHOT_MIGRATIONS.filter((n) => recorded.has(n)).length, total };
+}
+
+function once(db: Db, name: MigrationName, work: () => void): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS applied_migrations (
       name       TEXT PRIMARY KEY,

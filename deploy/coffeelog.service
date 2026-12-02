@@ -3,13 +3,20 @@ Description=CoffeeLog
 After=network.target
 
 [Service]
-# Adjust WorkingDirectory and DATA_DIR if you cloned somewhere other than /opt/coffeelog.
+# Checkout owned by root; the app runs unprivileged and can only write data/.
+# PORT and DATA_DIR live in /etc/coffeelog.env (root:root, 0600).
 WorkingDirectory=/opt/coffeelog
-Environment=PORT=8080
-Environment=DATA_DIR=/opt/coffeelog/data
+EnvironmentFile=/etc/coffeelog.env
 ExecStart=/usr/bin/node server/dist/index.js
 Restart=on-failure
 RestartSec=3
+User=coffeelog
+Group=coffeelog
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/coffeelog/data
 
 [Install]
 WantedBy=multi-user.target

@@ -10,3 +10,6 @@ data/
 docs/.DS_Store
 playwright-report/
 test-results/
+
+# Written by deploy/update.sh after a successful build
+build-info.json

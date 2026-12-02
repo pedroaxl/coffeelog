@@ -6,7 +6,9 @@ recipes and brews. Single user, no authentication: keep the instance on a
 trusted network.
 
 - Base path: `/api` (the one exception is `GET /ops/health`, the deploy check:
-  200 `{status:"ok", checks:{db}}` when the server and database are up, 503 otherwise)
+  200 with `app`, `commit`, `builtAt`, `startedAt` and `checks` (`db`, `migrations`,
+  `uploads`, each `{ok: bool}`) when all pass, 503 otherwise — see
+  [DEPLOY.md](DEPLOY.md#get-opshealth))
 - JSON in, JSON out; writes need `Content-Type: application/json`
 - Enum values (methods, grinders, filters, varieties, processes) come from
   `GET /settings`. Send the exact strings — nothing is normalised.
