@@ -5,7 +5,8 @@ outside too — a script or an agent session can read the catalog and write
 recipes and brews. Single user, no authentication: keep the instance on a
 trusted network.
 
-- Base path: `/api`
+- Base path: `/api` (the one exception is `GET /ops/health`, the deploy check:
+  200 `{status:"ok", checks:{db}}` when the server and database are up, 503 otherwise)
 - JSON in, JSON out; writes need `Content-Type: application/json`
 - Enum values (methods, grinders, filters, varieties, processes) come from
   `GET /settings`. Send the exact strings — nothing is normalised.

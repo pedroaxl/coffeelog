@@ -23,6 +23,30 @@ export function buildApp(db: Db, opts: AppOptions = {}): Express {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
 
+  // Post-deploy check shared by all services: 200 only when the process is up
+  // *and* the database answers a real query against the migrated schema.
+  // Outside /api and before the SPA fallback so it can never be shadowed.
+  app.get("/ops/health", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const started = process.hrtime.bigint();
+    try {
+      const row = db.prepare("SELECT id FROM settings WHERE id = 1").get();
+      if (!row) throw new Error("settings row missing");
+      const latencyMs = Number(process.hrtime.bigint() - started) / 1e6;
+      res.json({
+        status: "ok",
+        uptimeSec: Math.round(process.uptime()),
+        checks: { db: { status: "ok", latencyMs: Math.round(latencyMs * 100) / 100 } },
+      });
+    } catch (err) {
+      res.status(503).json({
+        status: "error",
+        uptimeSec: Math.round(process.uptime()),
+        checks: { db: { status: "error", error: (err as Error).message } },
+      });
+    }
+  });
+
   // Photo uploads land wherever the data dir is; tests fall back to a temp dir.
   const uploadsDir = opts.uploadsDir ?? os.tmpdir();
 

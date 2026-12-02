@@ -84,6 +84,11 @@ No Docker layer; the app is just Node + a SQLite file.
 cd /opt/coffeelog && ./deploy/update.sh
 ```
 
+It snapshots the database, pulls, builds, restarts, then waits up to 60s for
+`GET /ops/health` to return 200 (server up and the database answering). If it
+doesn't, it prints the last service logs and the backup path and exits 1.
+`HEALTH_URL` and `HEALTH_TIMEOUT` override the defaults.
+
 ---
 
 ## Proxmox — Option B: LXC/VM + Docker
